@@ -68,6 +68,12 @@ Updates will install themselves in a later release. Until then, download the new
 [Releases](https://github.com/igorsyrbu/openboard/releases) and replace the app; your data stays
 where it is.
 
+## Windows
+
+This fork adds a Windows app: a Tauri shell around the same Rust core, in [`desktop/`](desktop/README.md).
+It uses `%APPDATA%\OpenBoard\OpenBoard.sqlite`, Ctrl shortcuts, and the same `openboard` agent command and
+MCP server. See [desktop/README.md](desktop/README.md) to build it.
+
 ## Build from source
 
 Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and

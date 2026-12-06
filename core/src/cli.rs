@@ -80,9 +80,20 @@ fn take_store_option(args: &mut Vec<String>) -> Option<String> {
     (index < args.len()).then(|| args.remove(index))
 }
 
-fn default_store() -> String {
-    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
-    let path = home.join("Library/Application Support/OpenBoard/OpenBoard.sqlite");
+/// Where the app and the command keep the database unless told otherwise:
+/// `~/Library/Application Support/OpenBoard` on macOS, `%APPDATA%\OpenBoard` on Windows,
+/// `$XDG_DATA_HOME` (or `~/.local/share`) `/OpenBoard` elsewhere.
+pub fn default_store() -> String {
+    let home = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    let folder = if cfg!(target_os = "windows") {
+        home("APPDATA").or_else(|| home("USERPROFILE").map(|profile| profile.join("AppData").join("Roaming")))
+    } else if cfg!(target_os = "macos") {
+        home("HOME").map(|dir| dir.join("Library/Application Support"))
+    } else {
+        home("XDG_DATA_HOME").or_else(|| home("HOME").map(|dir| dir.join(".local/share")))
+    }
+    .unwrap_or_default();
+    let path = folder.join("OpenBoard/OpenBoard.sqlite");
     // Data kept under the app's previous name comes along the first time.
     let _ = crate::previous::adopt_data(&path);
     path.to_string_lossy().into_owned()
