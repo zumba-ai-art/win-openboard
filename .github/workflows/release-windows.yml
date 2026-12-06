@@ -1,0 +1,88 @@
+# Push a tag like win-v0.1.0 and this builds the Windows installers and attaches them, with their
+# checksums, to a GitHub pre-release.
+#
+#   git tag win-v0.1.0 && git push origin win-v0.1.0
+#
+# The tag prefix is "win-v" on purpose: upstream's release.yml (the Mac DMG and the website) fires on
+# "v*", and a "win-v0.1.0" tag doesn't match that. Releases stay pre-releases until the installers are
+# code-signed; edit the release on GitHub to promote one.
+name: Release (Windows)
+
+on:
+  push:
+    tags: ["win-v*"]
+  # Run it by hand: Run workflow, then pick the tag under "Use workflow from".
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Work out the version
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in win-v*) ;; *) echo "::error::Run this from a tag named win-vX.Y.Z (got $tag)"; exit 1 ;; esac
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag#win-v}" >> "$GITHUB_ENV"
+
+      - name: Test the core
+        working-directory: core
+        run: cargo test --locked
+
+      - name: Build the UI and the installers
+        working-directory: desktop
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run tauri build
+
+      - name: Collect the installers and checksums
+        run: |
+          mkdir -p dist
+          bundle=desktop/src-tauri/target/release/bundle
+          cp "$bundle"/nsis/*.exe "dist/OpenBoard-${VERSION}-x64-setup.exe"
+          cp "$bundle"/msi/*.msi "dist/OpenBoard-${VERSION}-x64.msi"
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -l
+
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          Windows build of OpenBoard ${VERSION}, a Tauri app on the same Rust core as the Mac app.
+          See the [README](https://github.com/${GITHUB_REPOSITORY}#readme) for what is and isn't ported.
+
+          **Install:** run \`OpenBoard-${VERSION}-x64-setup.exe\` (per user), or use the \`.msi\` for managed
+          installs. Needs Windows 10 or 11 on x64; the installer fetches the WebView2 runtime if missing.
+          Your data is one SQLite file at \`%APPDATA%\\OpenBoard\\OpenBoard.sqlite\`.
+
+          **These installers are not code-signed**, so this is a pre-release:
+          - SmartScreen says "Windows protected your PC": choose **More info**, then **Run anyway**.
+          - Some antivirus products flag unsigned executables heuristically. Check the file against
+            \`SHA256SUMS.txt\`, or build it yourself from this tag.
+          NOTES
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "OpenBoard for Windows ${VERSION}" \
+            --notes-file notes.md \
+            --prerelease \
+            --verify-tag
