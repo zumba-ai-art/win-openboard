@@ -8,7 +8,8 @@
 A small, local project manager for one person, now on Windows, with room for your AI agents.</p>
 
 <p align="center">
-  <a href="#build-and-install">Build and install</a> ·
+  <a href="https://github.com/zumba-ai-art/win-openboard/releases">Download</a> ·
+  <a href="#build-and-install">Build from source</a> ·
   <a href="#agents">Agents</a> ·
   <a href="desktop/README.md">Developer notes</a> ·
   <a href="https://github.com/igorsyrbu/openboard">Original Mac app</a>
@@ -38,6 +39,19 @@ and the app's working set a few seconds after launch (one reading, not an averag
 </p>
 
 <p align="center"><sub>Screenshots of the running app with <code>samples/sample-data.json</code> loaded.</sub></p>
+
+## Download
+
+Get the installer from the [Releases page](https://github.com/zumba-ai-art/win-openboard/releases):
+
+- `OpenBoard-<version>-x64-setup.exe` installs for the current user. This is the one most people want.
+- `OpenBoard-<version>-x64.msi` is for managed or enterprise installs.
+- `SHA256SUMS.txt` lists the checksum of each file: compare it with `Get-FileHash <file>` in PowerShell.
+
+Windows 10 or 11 on x64. Releases are pre-releases for now because the installers aren't code-signed:
+SmartScreen shows "Windows protected your PC" (choose **More info**, then **Run anyway**), and some antivirus
+products flag unsigned executables on heuristics. See [Build and install](#build-and-install) if you would
+rather build it yourself. Your data stays in one file, `%APPDATA%\OpenBoard\OpenBoard.sqlite`.
 
 ## Features
 
