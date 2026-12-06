@@ -2,121 +2,145 @@
   <img src="site/shared/icons/columns-light.png" alt="" width="96" height="96">
 </p>
 
-<h1 align="center">OpenBoard</h1>
+<h1 align="center">OpenBoard for Windows</h1>
 
 <p align="center"><b>Plan. Organize. Execute.</b><br>
-A small, native project manager for one person, on your Mac, with room for your AI agents.</p>
+A small, local project manager for one person, now on Windows, with room for your AI agents.</p>
 
 <p align="center">
-  <a href="https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg">Download for Mac</a> ·
-  <a href="#build-from-source">Build from source</a> ·
-  <a href="https://igorsyrbu.github.io/openboard/">Website</a>
+  <a href="#build-and-install">Build and install</a> ·
+  <a href="#agents">Agents</a> ·
+  <a href="desktop/README.md">Developer notes</a> ·
+  <a href="https://github.com/igorsyrbu/openboard">Original Mac app</a>
 </p>
 
-<p align="center"><img src="site/shared/shots/readme-board.webp" alt="OpenBoard: a project's board in Kanban, with its modules and labels in the sidebar on a lavender theme." width="900"></p>
+<p align="center"><img src="docs/screenshots/board-dark.png" alt="OpenBoard on Windows: a project's Kanban board with a purple theme, in dark mode." width="900"></p>
 
-No accounts, no cloud, no seats. Your data stays in one file on your Mac, and you can export it as
-JSON whenever you like.
+This is a Windows port of [OpenBoard](https://github.com/igorsyrbu/openboard) by Igor Syrbu, a project
+manager that has no accounts, no cloud, and no seats. Your data stays in one SQLite file on your PC,
+and you can export it as JSON whenever you like.
 
-| The whole app | CPU when idle | Memory when idle | Accounts to make |
+The Mac app is SwiftUI on top of a Rust core. This fork keeps the Rust core as it is, which holds every
+rule, the storage, search, import and export, and the agent command, and replaces the SwiftUI window
+with a [Tauri](https://tauri.app) app, so the two stay compatible: the same database and export files
+open in both.
+
+| The whole app | Installer | Memory when idle | Accounts to make |
 | --- | --- | --- | --- |
-| 3.6 MB | 0.03% | 45 MB | 0 |
+| 4.7 MB | 1.8 MB | about 30 MB | 0 |
 
-Measured on a MacBook Air (M1, 16 GB) with sample data: the installed app (agent command included),
-then CPU and memory a minute after launch with the window open.
+Measured on Windows 11 with an empty database: the release `openboard-desktop.exe`, the NSIS installer,
+and the app's working set a few seconds after launch (one reading, not an average).
+
+<p align="center">
+  <img src="docs/screenshots/board-light.png" alt="The same board in light mode with a blue theme." width="440">
+  <img src="docs/screenshots/palette-dark.png" alt="The Ctrl+K palette searching for 'kitchen' across every project." width="440">
+</p>
 
 ## Features
 
-- **Kanban or List.** Backlog as the first column, your own lanes after it. Drag a card and the
-  lane makes room; ⌘] and ⌘[ move it a lane, ⌘↩ marks it done.
+- **Kanban or List.** Backlog as the first column, your own lanes after it. Drag a card between lanes,
+  double-click a lane to rename it, add lanes at the end of the board.
 - **Work items** with ids like `WEB-12`, four types, five priorities, colored labels, due dates,
-  modules, and notes. Click a title to rename it in place (⇧⌘R).
-- **Task panel** beside the board with Details and **History**: every change to a work item, one
-  entry per change, what it was and what it became, with the time.
-- **Projects as spaces.** The sidebar shows one project at a time: Overview, Work items, Modules,
-  and Labels, then pins and folding sections. Swipe two fingers to the next project (⌥⌘→, ⌃1–⌃9)
-  and the window takes its colors.
-- **A theme per project**: up to three colors, a light or dark sidebar, transparency, and grain,
-  with an SF Symbol or any emoji as its icon (⇧⌘T, ⌃⌘I).
-- **Home** (⌘0): what's overdue, due this week, and in progress across every project. Each
-  project's Overview, Modules, and Labels show how much is done.
-- **⌘K** searches every project (titles, ids, notes, labels, modules; words in any order, any
+  modules, and notes.
+- **Task panel** beside the board with Details and **History**: every change to a work item, one entry
+  per change, what it was and what it became, with the time. Title and notes save themselves.
+- **Notes in Markdown**: headings, lists, checklists, quotes, code, bold, italic, and links, shown formatted
+  with an Edit / Preview toggle.
+- **A theme per project**: up to three colors blended into a gradient, a light or dark sidebar, tint, and
+  grain, with an emoji as its icon.
+- **Home** (Ctrl+0): what's overdue, due this week, and in progress across every project, and how far
+  along each project is.
+- **Ctrl+K** searches every project (titles, ids, notes, labels, modules; words in any order, any
   language) and runs commands.
-- **Window**: ⌘S hides the sidebar and the window buttons with it, and it peeks in from the left
-  edge; the sidebar resizes by its edge; the page sits in a frame on the theme (⌥⌘F). Liquid Glass
-  on macOS 26, with glass or solid cards.
 - **Archive** work items: off the board and out of search, history kept, back in a click.
-- **Your data**: one SQLite file, export everything or one project as JSON (⇧⌘E, ⌥⌘E), import
-  merged or replacing (⇧⌘I), and a daily JSON backup.
-- **Settings**: light, dark, or system; accent color; card density and what cards show; ten app
-  icons in black and white.
-- **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list,
-  add, edit, move, and archive work items. The app shows each change within a second. See
-  [AGENTS.md](AGENTS.md).
-- **Keyboard first**: every action has a menu item and a shortcut.
+- **Your data**: one SQLite file, export everything or one project as JSON, import merged or
+  replacing. The file is `%APPDATA%\OpenBoard\OpenBoard.sqlite`; set `OPENBOARD_STORE` to use another.
+- **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list, add,
+  edit, move, and archive work items. The window shows each change within a second.
+  See [AGENTS.md](AGENTS.md).
 
-Try it with test data: File › Import… and pick `samples/sample-data.json`.
+### Shortcuts
 
-## Install
+| | |
+| --- | --- |
+| Ctrl+K | Search and commands |
+| Ctrl+N / Ctrl+Shift+N | New work item / new project |
+| Ctrl+B | Show or hide the sidebar |
+| Ctrl+0, Ctrl+1 to 9 | Home, the first nine projects |
+| Ctrl+Shift+E / Ctrl+Shift+I | Export / import JSON |
+| Ctrl+, | Settings |
+| Esc | Close the task panel |
 
-**Download** the [latest DMG](https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg),
-open it, and drag OpenBoard into Applications. The app isn't notarized, so the first time you open
-it macOS says it can't check the developer: open System Settings › Privacy & Security, scroll
-down, and click **Open Anyway**. You only do this once.
+### Compared with the Mac app
 
-Updates will install themselves in a later release. Until then, download the new DMG from
-[Releases](https://github.com/igorsyrbu/openboard/releases) and replace the app; your data stays
-where it is.
+Not ported yet: Liquid Glass and vibrancy (the Windows app uses a themed gradient and a rounded page
+card instead), SF Symbol icons (emoji only; a Mac project's symbol shows as a matching glyph or its first
+letter), the live-preview Markdown editor, swiping between projects, pins and folding sidebar sections,
+the daily JSON backup, the sidebar peek, and the choice of app icons.
 
-## Windows
+## Build and install
 
-This fork adds a Windows app: a Tauri shell around the same Rust core, in [`desktop/`](desktop/README.md).
-It uses `%APPDATA%\OpenBoard\OpenBoard.sqlite`, Ctrl shortcuts, and the same `openboard` agent command and
-MCP server. See [desktop/README.md](desktop/README.md) to build it.
+Windows 10 or 11 on x64. You need [Rust](https://rustup.rs) with the MSVC toolchain (the Visual Studio
+Build Tools with the C++ workload), [Node.js](https://nodejs.org) 20 or later, and the WebView2 runtime,
+which Windows 11 already has.
 
-## Build from source
-
-Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
-Rust (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
-
-```bash
-git clone https://github.com/igorsyrbu/openboard
-cd openboard
-./build.sh --open
+```powershell
+git clone https://github.com/zumba-ai-art/win-openboard
+cd win-openboard\desktop
+npm install
+npm run tauri dev                      # run with hot reload
+npm run tauri build                    # exe, NSIS installer, and MSI
 ```
 
-This builds the Rust core, generates the Swift bindings, builds the app, installs it to
-`~/Applications/OpenBoard.app`, and links the agent command to `~/.local/bin/openboard`.
-`./build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `./build.sh --clean` removes all
-build output.
+The installers land in `desktop\src-tauri\target\release\bundle\`. They aren't code-signed, so SmartScreen
+says "Windows protected your PC": choose **More info**, then **Run anyway**. The first `tauri build` downloads
+the NSIS and WiX tooling.
+
+Try it with test data: **Settings > Import (merge)** and pick `samples\sample-data.json`.
+
+If the Rust build fails on a very long path, point `CARGO_TARGET_DIR` at a short folder like `C:\obt`.
+More in [desktop/README.md](desktop/README.md).
 
 ## Agents
 
-```bash
+```powershell
+cd core
+cargo build --release --bin openboard           # target\release\openboard.exe: put it on your PATH
 openboard help                                  # the guide, for people and agents
 openboard add WEB "Fix the footer links" --label Bug
 claude mcp add openboard -- openboard mcp       # or any MCP client
 ```
 
-Agents use the same names and rules as the app, and archive instead of delete. The full guide is
-[AGENTS.md](AGENTS.md).
+Agents use the same names and rules as the app, and archive instead of delete. They read and write the
+same database as the window. The full guide is [AGENTS.md](AGENTS.md); note that its data-path line
+describes the Mac, and on Windows the file is `%APPDATA%\OpenBoard\OpenBoard.sqlite`.
 
 ## How it's built
 
 ```text
-SwiftUI app (Sources/OpenBoard)
-   |  generated Swift bindings (UniFFI)
+Tauri window: Preact + TypeScript UI (desktop/src)
+   |  one Tauri command, core_call (desktop/src-tauri)
 Rust core (core/): models, rules, SQLite, export and import, the agent command
 ```
 
-Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`. The website is in
-[site/](site/README.md). The second half of [AGENTS.md](AGENTS.md) is the map of the code and its
-rules, for people and agents changing it.
+The Mac app (`Sources/`, `build.sh`) is untouched, and so is the website in [site/](site/README.md). The
+changes to the core are small: a per-platform default data path, serde derives on the four types the UI
+sends and receives, and two tests that no longer delete a database file that is still open, which
+Windows forbids. CI for Windows is in `.github/workflows/windows.yml`.
 
-## Contributing
+## Staying in step with upstream
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+```powershell
+git remote add upstream https://github.com/igorsyrbu/openboard.git
+git fetch upstream
+git merge upstream/main
+```
 
-## License
+Core changes upstream flow into the Windows app for free. Only the UI in `desktop/src` has to follow new
+features by hand.
 
-[MIT](LICENSE)
+## Credits and license
+
+OpenBoard is by [Igor Syrbu](https://github.com/igorsyrbu); the design, the Rust core, and the Mac app
+are theirs. This Windows port is a fork, released under the same [MIT](LICENSE) license.
