@@ -14,7 +14,7 @@ A small, local project manager for one person, now on Windows, with room for you
   <a href="https://github.com/igorsyrbu/openboard">Original Mac app</a>
 </p>
 
-<p align="center"><img src="docs/screenshots/board-dark.png" alt="OpenBoard on Windows: a project's Kanban board with a purple theme, in dark mode." width="900"></p>
+<p align="center"><img src="docs/screenshots/board-dark.png" alt="OpenBoard on Windows: a project's Kanban board with a purple theme in dark mode, with the task panel open on the right." width="900"></p>
 
 This is a Windows port of [OpenBoard](https://github.com/igorsyrbu/openboard) by Igor Syrbu, a project
 manager that has no accounts, no cloud, and no seats. Your data stays in one SQLite file on your PC,
@@ -33,9 +33,11 @@ Measured on Windows 11 with an empty database: the release `openboard-desktop.ex
 and the app's working set a few seconds after launch (one reading, not an average).
 
 <p align="center">
-  <img src="docs/screenshots/board-light.png" alt="The same board in light mode with a blue theme." width="440">
+  <img src="docs/screenshots/board-light.png" alt="Another project's board in light mode with a teal theme." width="440">
   <img src="docs/screenshots/palette-dark.png" alt="The Ctrl+K palette searching for 'kitchen' across every project." width="440">
 </p>
+
+<p align="center"><sub>Screenshots of the running app with <code>samples/sample-data.json</code> loaded.</sub></p>
 
 ## Features
 
@@ -96,6 +98,11 @@ npm run tauri build                    # exe, NSIS installer, and MSI
 The installers land in `desktop\src-tauri\target\release\bundle\`. They aren't code-signed, so SmartScreen
 says "Windows protected your PC": choose **More info**, then **Run anyway**. The first `tauri build` downloads
 the NSIS and WiX tooling.
+
+Unsigned executables can also trip antivirus heuristics. Kaspersky flagged and deleted a local build of
+`openboard-desktop.exe` as `VHO:Trojan-Dropper.Win32.Injector.gen`, a heuristic verdict (it reacts to how an
+unknown file behaves, not to known malware). The source here is all there is to it, so read it, build it
+yourself, and add an exclusion for your build folder if your antivirus does the same.
 
 Try it with test data: **Settings > Import (merge)** and pick `samples\sample-data.json`.
 
