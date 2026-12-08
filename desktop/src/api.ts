@@ -47,6 +47,12 @@ export interface Task {
   cycle_id: string | null;
   module_id: string | null;
   archived_at: number | null;
+  parent_id: string | null;
+  blocker_ids: string[];
+  /** Worked out by the core: a blocker is still neither done nor archived. */
+  blocked: boolean;
+  /** Links and file paths that show the work was done. */
+  evidence: string[];
 }
 
 export interface Label {
@@ -89,6 +95,8 @@ export const exportFile = (path: string, projectId?: string) =>
 export const importFile = (path: string, mode: "merge" | "replace") =>
   invoke<{ projects: number; tasks: number }>("import_file", { path, mode });
 export const storePath = () => invoke<string>("store_path");
+/** Opens an http or https link in the browser; the app refuses anything else. */
+export const openLink = (url: string) => invoke<void>("open_link", { url });
 
 export const PRIORITIES: Priority[] = ["none", "low", "medium", "high", "urgent"];
 export const KINDS: Kind[] = ["task", "bug", "feature", "improvement"];

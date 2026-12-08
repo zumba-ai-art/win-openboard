@@ -64,6 +64,10 @@ fn core_call(store: State<'_, Store>, method: String, args: Value) -> Result<Val
         "restore_task" => out(s.restore_task(arg(a, "id")?)),
         "archived_tasks" => out(s.archived_tasks(arg(a, "project_id")?)),
         "task_history" => out(s.task_history(arg(a, "task_id")?)),
+        "set_task_parent" => out(s.set_task_parent(arg(a, "id")?, arg(a, "parent_id")?)),
+        "set_task_blockers" => out(s.set_task_blockers(arg(a, "id")?, arg(a, "blocker_ids")?)),
+        "add_task_evidence" => out(s.add_task_evidence(arg(a, "id")?, arg(a, "target")?)),
+        "remove_task_evidence" => out(s.remove_task_evidence(arg(a, "id")?, arg(a, "target")?)),
 
         "modules" => out(s.modules(arg(a, "project_id")?)),
         "create_module" => out(s.create_module(arg(a, "project_id")?, arg(a, "name")?, arg(a, "description")?)),
@@ -96,6 +100,43 @@ fn export_file(store: State<'_, Store>, path: String, project_id: Option<String>
 fn import_file(store: State<'_, Store>, path: String, mode: ImportMode) -> Result<Value, String> {
     let json = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     out(store.0.import_json(json, mode))
+}
+
+/// Opens a web link in the default browser. Anything else is refused: a stored file path must never
+/// be able to run.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    if !openboard_core::is_web_link(&url) {
+        return Err("Only http and https links can be opened.".into());
+    }
+    open_in_browser(&url)
+}
+
+#[cfg(windows)]
+fn open_in_browser(url: &str) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, target) = (wide("open"), wide(url));
+    // SAFETY: both strings are NUL-terminated and outlive the call; the other pointers may be null.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW reports success as a value above 32.
+    if result as isize > 32 { Ok(()) } else { Err("Windows couldn't open the link.".into()) }
+}
+
+#[cfg(not(windows))]
+fn open_in_browser(_url: &str) -> Result<(), String> {
+    Err("Opening links is only built for Windows.".into())
 }
 
 /// Where the data lives, for the About box.
@@ -135,7 +176,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Store(store.clone()))
-        .invoke_handler(tauri::generate_handler![core_call, export_file, import_file, store_path])
+        .invoke_handler(tauri::generate_handler![core_call, export_file, import_file, open_link, store_path])
         .setup(move |app| {
             // The agent command and MCP server write to the same file from another process. SQLite's
             // data_version changes when another connection wrote, so poll it and tell the window.

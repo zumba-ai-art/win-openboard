@@ -4,13 +4,16 @@ pub mod agent;
 pub mod cli;
 mod db;
 mod error;
+mod evidence;
 mod model;
 pub mod previous;
+mod relations;
 mod search;
 mod store;
 mod transfer;
 
 pub use error::CoreError;
+pub use evidence::is_web_link;
 pub use model::{
     Cycle, Lane, Module, NewProject, Pin, PinKind, Priority, Project, TaskChange, TaskItem, TaskKind, TaskLabel,
     TaskStatus, ThemeMode,

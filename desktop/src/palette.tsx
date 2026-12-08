@@ -5,6 +5,7 @@ import { ProjectIcon, StatusDot } from "./parts";
 import {
   activeId,
   appearance,
+  evidenceWanted,
   exportAll,
   goTo,
   importData,
@@ -13,6 +14,7 @@ import {
   openTask,
   paletteOpen,
   projects,
+  selectedTaskId,
   settingsOpen,
   sidebarVisible,
   showDone,
@@ -72,6 +74,9 @@ export function Palette() {
       { id: "c-import", group: "Commands", label: "Import JSON (merge)…", hint: "Ctrl+Shift+I", run: () => void importData("merge") },
       { id: "c-settings", group: "Commands", label: "Settings", hint: "Ctrl+,", run: () => (settingsOpen.value = true) },
     ];
+    if (selectedTaskId.value) {
+      list.push({ id: "c-evidence", group: "Commands", label: "Add evidence to the open work item", hint: "Ctrl+L", run: () => (evidenceWanted.value = true) });
+    }
     if (inProject) {
       for (const [t, name] of [["board", "Board"], ["list", "List"], ["modules", "Modules"], ["labels", "Labels"], ["archive", "Archive"]] as const) {
         list.push({ id: `c-tab-${t}`, group: "Commands", label: `Show ${name}`, run: () => (tab.value = t) });

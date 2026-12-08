@@ -1,8 +1,9 @@
 import { computed, effect, signal } from "@preact/signals";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { call, exportFile, importFile } from "./api";
+import { call, exportFile, importFile, openLink } from "./api";
 import type { Change, Label, Lane, Module, Project, Status, Task } from "./api";
+import { isWebLink } from "./util";
 
 export type ProjectTab = "board" | "list" | "modules" | "labels" | "archive";
 export type Appearance = "system" | "light" | "dark";
@@ -34,6 +35,8 @@ export const newTaskOpen = signal(false);
 export const newProjectOpen = signal(false);
 export const settingsOpen = signal(false);
 export const toast = signal<string | null>(null);
+/** Ctrl+L: the task panel puts the cursor in its evidence box, then clears this. */
+export const evidenceWanted = signal(false);
 
 // --- data of the open project ------------------------------------------------------------------
 export const lanes = signal<Lane[]>([]);
@@ -160,6 +163,41 @@ export async function saveTask(task: Task) {
 export async function setLabels(taskId: string, labelIds: string[]) {
   await attempt(() => call<Task>("set_task_labels", { task_id: taskId, label_ids: labelIds }));
   await reloadProjectData();
+}
+
+export async function setParent(taskId: string, parentId: string | null) {
+  await attempt(() => call<Task>("set_task_parent", { id: taskId, parent_id: parentId }));
+  await reloadProjectData();
+}
+
+export async function setBlockers(taskId: string, blockerIds: string[]) {
+  await attempt(() => call<Task>("set_task_blockers", { id: taskId, blocker_ids: blockerIds }));
+  await reloadProjectData();
+}
+
+/** Whether it was added, so the box keeps a refused entry for fixing. */
+export async function addEvidence(taskId: string, target: string) {
+  const added = await attempt(() => call<Task>("add_task_evidence", { id: taskId, target }));
+  await reloadProjectData();
+  return added !== undefined;
+}
+
+export async function removeEvidence(taskId: string, target: string) {
+  await attempt(() => call<Task>("remove_task_evidence", { id: taskId, target }));
+  await reloadProjectData();
+}
+
+/** A web link opens in the browser. A file path is only ever copied. */
+export async function useEvidence(target: string) {
+  if (isWebLink(target)) {
+    await attempt(() => openLink(target));
+    return;
+  }
+  const copied = await attempt(async () => {
+    await navigator.clipboard.writeText(target);
+    return true;
+  });
+  if (copied) say("Path copied.");
 }
 
 export async function moveTask(id: string, laneId: string, index: number) {

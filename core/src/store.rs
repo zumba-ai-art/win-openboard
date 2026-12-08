@@ -5,11 +5,13 @@ use rusqlite::Connection;
 
 use crate::db;
 use crate::error::CoreError;
+use crate::evidence;
 use crate::model::{
     Cycle, Lane, Module, NewProject, PROJECT_COLORS, Pin, PinKind, Priority, Project, TaskChange, TaskItem, TaskKind,
     TaskLabel, TaskStatus, normalized_key, normalized_theme_colors, required_text, suggested_key, validate_cycle_dates,
     validate_date,
 };
+use crate::relations;
 use crate::search::{self, SearchResults};
 use crate::transfer::{self, ImportMode, ImportSummary};
 
@@ -373,6 +375,10 @@ impl ProjectStore {
             cycle_id: None,
             module_id: None,
             archived_at: None,
+            parent_id: None,
+            blocker_ids: Vec::new(),
+            blocked: false,
+            evidence: Vec::new(),
         }
         .with_status(lane.status);
         if at_top {
@@ -388,8 +394,28 @@ impl ProjectStore {
         Ok(created)
     }
 
+    /// Makes the task a sub-item of `parent_id`, or a top-level item again with `None`.
+    pub fn set_task_parent(&self, id: String, parent_id: Option<String>) -> Result<TaskItem, CoreError> {
+        self.relate(&id, &Relations { parent: Some(parent_id), ..Relations::default() })
+    }
+
+    /// Replaces the tasks that block this one.
+    pub fn set_task_blockers(&self, id: String, blocker_ids: Vec<String>) -> Result<TaskItem, CoreError> {
+        self.relate(&id, &Relations { blocked_by: Some(blocker_ids), ..Relations::default() })
+    }
+
+    /// Adds a link or file path that shows the work was done. A task holds each one once.
+    pub fn add_task_evidence(&self, id: String, target: String) -> Result<TaskItem, CoreError> {
+        self.relate(&id, &Relations { add_evidence: vec![target], ..Relations::default() })
+    }
+
+    pub fn remove_task_evidence(&self, id: String, target: String) -> Result<TaskItem, CoreError> {
+        self.relate(&id, &Relations { remove_evidence: vec![target], ..Relations::default() })
+    }
+
     /// Saves title, notes, type, priority, due date, cycle, and module. Lanes change through `move_task`,
-    /// labels through `set_task_labels`.
+    /// labels through `set_task_labels`, links through `set_task_parent` and `set_task_blockers`,
+    /// evidence through `add_task_evidence` and `remove_task_evidence`.
     pub fn update_task(&self, task: TaskItem) -> Result<TaskItem, CoreError> {
         let title = required_text(&task.title, "Task title")?;
         if let Some(due_date) = &task.due_date {
@@ -668,6 +694,105 @@ impl ProjectStore {
     fn connection(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+
+    /// Applies every link and evidence change to a task at once: if one is refused, none is saved.
+    pub(crate) fn relate(&self, id: &str, change: &Relations) -> Result<TaskItem, CoreError> {
+        let mut connection = self.connection();
+        let transaction = connection.transaction()?;
+        for other in &change.remove_blocks {
+            let mut blockers = db::task(&transaction, other)?.blocker_ids;
+            blockers.retain(|blocker| blocker != id);
+            change_blockers(&transaction, other, &blockers)?;
+        }
+        if let Some(parent) = &change.parent {
+            change_parent(&transaction, id, parent.as_deref())?;
+        }
+        if let Some(blockers) = &change.blocked_by {
+            change_blockers(&transaction, id, blockers)?;
+        }
+        for other in &change.add_blocks {
+            let mut blockers = db::task(&transaction, other)?.blocker_ids;
+            blockers.push(id.to_string());
+            change_blockers(&transaction, other, &blockers)?;
+        }
+        change_evidence(&transaction, id, &change.remove_evidence, &change.add_evidence)?;
+        let task = db::task(&transaction, id)?;
+        transaction.commit()?;
+        Ok(task)
+    }
+}
+
+fn change_evidence(connection: &Connection, id: &str, remove: &[String], add: &[String]) -> Result<(), CoreError> {
+    if remove.is_empty() && add.is_empty() {
+        return Ok(());
+    }
+    let task = db::task(connection, id)?;
+    let code = relations::code(connection, &task)?;
+    for target in remove {
+        let target = evidence::clean(target)?;
+        if !db::remove_task_evidence(connection, id, &target)? {
+            let known = if task.evidence.is_empty() { "none yet".to_string() } else { task.evidence.join(", ") };
+            return Err(CoreError::invalid(format!("{code} has no evidence '{target}'. Evidence: {known}.")));
+        }
+        record(connection, id, "evidence", &target, "")?;
+    }
+    for target in add {
+        let target = evidence::clean(target)?;
+        if !db::add_task_evidence(connection, id, &target)? {
+            return Err(CoreError::invalid(format!("{code} already has the evidence '{target}'.")));
+        }
+        record(connection, id, "evidence", "", &target)?;
+    }
+    Ok(())
+}
+
+/// New links and evidence for one task. `None` or empty leaves that kind as it is.
+#[derive(Default)]
+pub(crate) struct Relations {
+    /// `Some(None)` takes the task out from under its parent.
+    pub parent: Option<Option<String>>,
+    pub blocked_by: Option<Vec<String>>,
+    /// Tasks that should now wait on this one, or no longer wait on it.
+    pub add_blocks: Vec<String>,
+    pub remove_blocks: Vec<String>,
+    pub add_evidence: Vec<String>,
+    pub remove_evidence: Vec<String>,
+}
+
+fn change_parent(connection: &Connection, id: &str, parent_id: Option<&str>) -> Result<(), CoreError> {
+    let task = db::task(connection, id)?;
+    if task.parent_id.as_deref() == parent_id {
+        return Ok(());
+    }
+    if let Some(parent_id) = parent_id {
+        relations::check_parent(connection, &task, parent_id)?;
+    }
+    db::set_task_parent(connection, id, parent_id)?;
+    let name = |id: Option<&str>| -> Result<String, CoreError> {
+        id.map(|id| relations::code(connection, &db::task(connection, id)?)).transpose().map(Option::unwrap_or_default)
+    };
+    record(connection, id, "parent", &name(task.parent_id.as_deref())?, &name(parent_id)?)
+}
+
+fn change_blockers(connection: &Connection, id: &str, blocker_ids: &[String]) -> Result<(), CoreError> {
+    let task = db::task(connection, id)?;
+    db::clear_task_blockers(connection, id)?;
+    for blocker_id in blocker_ids {
+        relations::check_blocker(connection, &task, blocker_id)?;
+        db::add_task_blocker(connection, id, blocker_id)?;
+    }
+    let names = |ids: &[String]| -> Result<String, CoreError> {
+        let mut tasks = ids.iter().map(|id| db::task(connection, id)).collect::<Result<Vec<_>, _>>()?;
+        tasks.sort_by_key(|task| task.number);
+        let codes = tasks.iter().map(|task| relations::code(connection, task)).collect::<Result<Vec<_>, _>>()?;
+        Ok(codes.join(", "))
+    };
+    let before = names(&task.blocker_ids)?;
+    let after = names(&db::task(connection, id)?.blocker_ids)?;
+    if before != after {
+        record(connection, id, "blocked by", &before, &after)?;
+    }
+    Ok(())
 }
 
 fn record(connection: &Connection, task_id: &str, field: &str, old: &str, new: &str) -> Result<(), CoreError> {
@@ -843,6 +968,165 @@ mod tests {
     fn create_task_in_unknown_lane_fails() {
         let store = store();
         assert!(matches!(store.create_task("missing".into(), "Task".into(), true), Err(CoreError::NotFound { .. })));
+    }
+
+    /// One task per title, in To Do.
+    fn tasks_named<const N: usize>(store: &ProjectStore, project: &Project, titles: [&str; N]) -> [TaskItem; N] {
+        let todo = lane(store, project, TaskStatus::Todo);
+        titles.map(|title| store.create_task(todo.id.clone(), title.into(), false).unwrap())
+    }
+
+    fn reload(store: &ProjectStore, task: &TaskItem) -> TaskItem {
+        db::task(&store.connection(), &task.id).unwrap()
+    }
+
+    #[test]
+    fn a_task_is_blocked_until_every_blocker_is_done_or_archived() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let [ship, build, review] = tasks_named(&store, &project, ["Ship", "Build", "Review"]);
+        let blocked = store.set_task_blockers(ship.id.clone(), vec![build.id.clone(), review.id.clone()]).unwrap();
+        assert!(blocked.blocked);
+        assert_eq!(blocked.blocker_ids.len(), 2);
+
+        store.set_task_status(build.id.clone(), TaskStatus::Done).unwrap();
+        assert!(reload(&store, &ship).blocked, "one blocker is still open");
+        store.archive_task(review.id.clone()).unwrap();
+        assert!(!reload(&store, &ship).blocked, "done and archived blockers don't block");
+        assert_eq!(reload(&store, &ship).blocker_ids.len(), 2, "the links stay");
+
+        store.restore_task(review.id.clone()).unwrap();
+        assert!(reload(&store, &ship).blocked);
+        store.set_task_status(review.id.clone(), TaskStatus::Done).unwrap();
+        assert!(!reload(&store, &ship).blocked);
+        store.set_task_status(build.id.clone(), TaskStatus::Todo).unwrap();
+        assert!(reload(&store, &ship).blocked, "reopening a blocker blocks again");
+
+        // Blocked is a warning, not a lock.
+        assert_eq!(store.set_task_status(ship.id.clone(), TaskStatus::Done).unwrap().status, TaskStatus::Done);
+        store.delete_task(build.id.clone()).unwrap();
+        assert_eq!(reload(&store, &ship).blocker_ids, vec![review.id.clone()]);
+    }
+
+    #[test]
+    fn parents_and_blockers_stay_in_one_project_and_never_loop() {
+        let store = store();
+        let website = store.create_project("Website".into()).unwrap();
+        let book = store.create_project("Book".into()).unwrap();
+        let [a, b, c] = tasks_named(&store, &website, ["A", "B", "C"]);
+        let [other] = tasks_named(&store, &book, ["Other"]);
+        let refused = |result: Result<TaskItem, CoreError>| {
+            assert!(matches!(result, Err(CoreError::InvalidInput { .. })), "{result:?}")
+        };
+
+        refused(store.set_task_parent(a.id.clone(), Some(a.id.clone())));
+        refused(store.set_task_parent(a.id.clone(), Some(other.id.clone())));
+        refused(store.set_task_blockers(a.id.clone(), vec![a.id.clone()]));
+        refused(store.set_task_blockers(a.id.clone(), vec![other.id.clone()]));
+        assert!(store.set_task_parent(a.id.clone(), Some("missing".into())).is_err());
+
+        store.set_task_parent(b.id.clone(), Some(a.id.clone())).unwrap();
+        store.set_task_parent(c.id.clone(), Some(b.id.clone())).unwrap();
+        refused(store.set_task_parent(a.id.clone(), Some(c.id.clone())));
+
+        store.set_task_blockers(b.id.clone(), vec![a.id.clone()]).unwrap();
+        store.set_task_blockers(c.id.clone(), vec![b.id.clone()]).unwrap();
+        refused(store.set_task_blockers(a.id.clone(), vec![c.id.clone()]));
+        // A refused list changes nothing, not even the entries before the bad one.
+        refused(store.set_task_blockers(c.id.clone(), vec![a.id.clone(), c.id.clone()]));
+        assert_eq!(reload(&store, &c).blocker_ids, vec![b.id.clone()]);
+        assert!(reload(&store, &a).blocker_ids.is_empty());
+    }
+
+    #[test]
+    fn parents_survive_edits_and_leave_when_the_parent_is_deleted() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let [epic, child] = tasks_named(&store, &project, ["Epic", "Child"]);
+        let child = store.set_task_parent(child.id.clone(), Some(epic.id.clone())).unwrap();
+        assert_eq!(child.parent_id.as_ref(), Some(&epic.id));
+        assert!(!child.blocked && !reload(&store, &epic).blocked, "a parent is not blocked by its sub-items");
+
+        // Saving the task, even from a copy without the link, keeps the parent.
+        store.update_task(TaskItem { title: "Child 2".into(), parent_id: None, ..child.clone() }).unwrap();
+        store.set_task_status(child.id.clone(), TaskStatus::Done).unwrap();
+        store.archive_task(epic.id.clone()).unwrap();
+        assert_eq!(reload(&store, &child).parent_id.as_ref(), Some(&epic.id));
+
+        store.delete_task(epic.id).unwrap();
+        assert_eq!(reload(&store, &child).parent_id, None);
+    }
+
+    #[test]
+    fn relationship_changes_land_in_history() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let [a, b, c] = tasks_named(&store, &project, ["A", "B", "C"]);
+        store.set_task_parent(c.id.clone(), Some(a.id.clone())).unwrap();
+        store.set_task_parent(c.id.clone(), Some(a.id.clone())).unwrap();
+        store.set_task_blockers(c.id.clone(), vec![b.id.clone(), a.id.clone()]).unwrap();
+        store.set_task_parent(c.id.clone(), None).unwrap();
+        let changes: Vec<(String, String, String)> = store
+            .task_history(c.id)
+            .unwrap()
+            .into_iter()
+            .rev()
+            .skip(1)
+            .map(|change| (change.field, change.old_value, change.new_value))
+            .collect();
+        let entry = |field: &str, old: &str, new: &str| (field.to_string(), old.to_string(), new.to_string());
+        let key = project.key;
+        assert_eq!(
+            changes,
+            [
+                entry("parent", "", &format!("{key}-1")),
+                entry("blocked by", "", &format!("{key}-1, {key}-2")),
+                entry("parent", &format!("{key}-1"), "")
+            ]
+        );
+    }
+
+    #[test]
+    fn evidence_is_added_once_kept_in_order_and_removed() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let [task, other] = tasks_named(&store, &project, ["Ship", "Other"]);
+        assert!(task.evidence.is_empty());
+        let (pr, log) = ("https://github.com/a/web/pull/46", r"C:\proof\run, final.log");
+
+        store.add_task_evidence(task.id.clone(), pr.into()).unwrap();
+        let saved = store.add_task_evidence(task.id.clone(), format!(" \"{log}\" ")).unwrap();
+        assert_eq!(saved.evidence, [pr, log]);
+        assert!(matches!(store.add_task_evidence(task.id.clone(), pr.into()), Err(CoreError::InvalidInput { .. })));
+        assert!(store.add_task_evidence(task.id.clone(), "  ".into()).is_err());
+        assert!(store.add_task_evidence("missing".into(), pr.into()).is_err());
+        // The same proof may serve two tasks.
+        assert_eq!(store.add_task_evidence(other.id.clone(), pr.into()).unwrap().evidence, [pr]);
+
+        // Editing, moving, and archiving keep it.
+        store.update_task(TaskItem { title: "Shipped".into(), evidence: Vec::new(), ..saved }).unwrap();
+        store.set_task_status(task.id.clone(), TaskStatus::Done).unwrap();
+        store.archive_task(task.id.clone()).unwrap();
+        assert_eq!(reload(&store, &task).evidence, [pr, log]);
+
+        assert_eq!(store.remove_task_evidence(task.id.clone(), pr.into()).unwrap().evidence, [log]);
+        assert!(store.remove_task_evidence(task.id.clone(), pr.into()).is_err());
+
+        let history: Vec<(String, String)> = store
+            .task_history(task.id.clone())
+            .unwrap()
+            .into_iter()
+            .rev()
+            .filter(|change| change.field == "evidence")
+            .map(|change| (change.old_value, change.new_value))
+            .collect();
+        let entry = |old: &str, new: &str| (old.to_string(), new.to_string());
+        assert_eq!(history, [entry("", pr), entry("", log), entry(pr, "")]);
+
+        store.delete_task(task.id).unwrap();
+        let left: i64 =
+            store.connection().query_row("SELECT COUNT(*) FROM task_evidence", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 1, "only the other task's evidence is left");
     }
 
     #[test]

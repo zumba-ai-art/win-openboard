@@ -2,7 +2,7 @@ import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { call } from "./api";
 import type { Lane, Task } from "./api";
-import { DueChip, KindIcon, PriorityBars, StatusDot, TaskLabels } from "./parts";
+import { DueChip, KindIcon, LinkChips, PriorityBars, StatusDot, TaskLabels } from "./parts";
 import {
   attempt,
   createTask,
@@ -45,6 +45,7 @@ function Card({ task }: { task: Task }) {
       <div class="card-title">{task.title}</div>
       <div class="card-meta">
         <KindIcon kind={task.kind} />
+        <LinkChips task={task} tasks={tasks.value} />
         {task.due_date && <DueChip date={task.due_date} done={task.status === "done"} />}
         {module && <span class="chip muted">{module.name}</span>}
         <TaskLabels task={task} labels={labels.value} />
@@ -244,6 +245,7 @@ export function TaskList() {
                   <span class="code">{taskCode(t)}</span>
                   <KindIcon kind={t.kind} />
                   <span class={`row-title ${t.status === "done" ? "is-done" : ""}`}>{t.title}</span>
+                  <LinkChips task={t} tasks={tasks.value} />
                   <TaskLabels task={t} labels={labels.value} />
                   {t.due_date && <DueChip date={t.due_date} done={t.status === "done"} />}
                   <PriorityBars priority={t.priority} />

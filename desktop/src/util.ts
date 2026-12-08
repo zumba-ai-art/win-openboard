@@ -200,3 +200,12 @@ export function renderMarkdown(source: string): string {
   closeList();
   return out.join("\n");
 }
+
+/** Matches the core's rule (`evidence.rs`), which has the last word when a link is opened. */
+export const isWebLink = (target: string) => /^https?:\/\/[^\s"/?#][^\s"]*$/i.test(target);
+
+/** A GitHub pull request reads as `repo#46`; anything else as itself. */
+export function evidenceLabel(target: string) {
+  const pull = /^https?:\/\/(?:www\.)?github\.com\/[^/\s]+\/([^/\s]+)\/pull\/(\d+)(?:[/?#]|$)/i.exec(target);
+  return pull ? `${pull[1]}#${pull[2]}` : target;
+}

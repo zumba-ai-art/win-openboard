@@ -3,20 +3,28 @@ import type { Change, Kind, Priority, Task } from "./api";
 import { KINDS, PRIORITIES } from "./api";
 import { StatusDot } from "./parts";
 import {
+  addEvidence,
   archiveTask,
+  archived,
   deleteTask,
+  evidenceWanted,
   historyOf,
   labels,
   lanes,
   modules,
   moveTask,
   openTask,
+  removeEvidence,
   saveTask,
   selectedTask,
+  setBlockers,
   setLabels,
+  setParent,
   taskCode,
+  tasks,
+  useEvidence,
 } from "./state";
-import { PRIORITY_LABEL, STATUS_LABEL, renderMarkdown, timeLabel } from "./util";
+import { PRIORITY_LABEL, STATUS_LABEL, evidenceLabel, isWebLink, renderMarkdown, timeLabel } from "./util";
 
 /** Title and notes save after a pause, on Enter or blur; everything else saves at once. */
 function useDraft(task: Task) {
@@ -61,6 +69,162 @@ function Field({ label, children }: { label: string; children: preact.ComponentC
   );
 }
 
+/** One kind of link: the items on it, each open or remove, and a picker to add another. */
+function LinkField({
+  label,
+  linked,
+  choices,
+  add,
+  remove,
+}: {
+  label: string;
+  linked: Task[];
+  choices: Task[];
+  add: (id: string) => void;
+  remove: (task: Task) => void;
+}) {
+  return (
+    <div class="field stack">
+      <span class="field-label">{label}</span>
+      <div class="link-list">
+        {linked.map((t) => (
+          <div key={t.id} class="link-item">
+            <StatusDot status={t.status} />
+            <button
+              class="link-open"
+              title={t.archived_at ? `${t.title} (archived)` : t.title}
+              disabled={t.archived_at !== null}
+              onClick={() => openTask(t.id)}
+            >
+              <span class="code">{taskCode(t)}</span> {t.title}
+              {t.archived_at !== null && " (archived)"}
+            </button>
+            <button class="icon-btn" title={`Remove ${taskCode(t)}`} onClick={() => remove(t)}>
+              ✕
+            </button>
+          </div>
+        ))}
+        <select
+          class="link-add"
+          aria-label={`Add to ${label}`}
+          value=""
+          onChange={(e) => {
+            const picker = e.target as HTMLSelectElement;
+            const id = picker.value;
+            picker.value = "";
+            if (id) add(id);
+          }}
+        >
+          <option value="">{label === "Parent" && linked.length ? "Change…" : "Add…"}</option>
+          {choices.map((t) => (
+            <option key={t.id} value={t.id}>
+              {taskCode(t)} · {t.title}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+/** Parent, sub-items, and both directions of blocking. The core refuses loops and says why. */
+function Links({ task }: { task: Task }) {
+  const all = [...tasks.value, ...archived.value].sort((a, b) => a.number - b.number);
+  const parent = all.filter((t) => t.id === task.parent_id);
+  const children = all.filter((t) => t.parent_id === task.id);
+  const blockers = all.filter((t) => task.blocker_ids.includes(t.id));
+  const blocks = all.filter((t) => t.blocker_ids.includes(task.id));
+  const others = (linked: Task[]) => all.filter((t) => t.id !== task.id && !t.archived_at && !linked.includes(t));
+  return (
+    <div class="props">
+      <LinkField
+        label="Parent"
+        linked={parent}
+        choices={others(parent)}
+        add={(id) => void setParent(task.id, id)}
+        remove={() => void setParent(task.id, null)}
+      />
+      <LinkField
+        label="Sub-items"
+        linked={children}
+        choices={others(children)}
+        add={(id) => void setParent(id, task.id)}
+        remove={(t) => void setParent(t.id, null)}
+      />
+      <LinkField
+        label="Blocked by"
+        linked={blockers}
+        choices={others(blockers)}
+        add={(id) => void setBlockers(task.id, [...task.blocker_ids, id])}
+        remove={(t) => void setBlockers(task.id, task.blocker_ids.filter((id) => id !== t.id))}
+      />
+      <LinkField
+        label="Blocks"
+        linked={blocks}
+        choices={others(blocks)}
+        add={(id) => void setBlockers(id, [...(all.find((t) => t.id === id)?.blocker_ids ?? []), task.id])}
+        remove={(t) => void setBlockers(t.id, t.blocker_ids.filter((id) => id !== task.id))}
+      />
+    </div>
+  );
+}
+
+/** Links and file paths that show the work was done, and the box Ctrl+L jumps to. */
+function Evidence({ task }: { task: Task }) {
+  const [entry, setEntry] = useState("");
+  const box = useRef<HTMLInputElement>(null);
+  const wanted = evidenceWanted.value;
+  useEffect(() => {
+    if (!wanted) return;
+    box.current?.scrollIntoView({ block: "center" });
+    box.current?.focus();
+    evidenceWanted.value = false;
+  }, [wanted]);
+  const add = async () => {
+    const target = entry.trim();
+    if (target && (await addEvidence(task.id, target))) setEntry("");
+  };
+  return (
+    <div class="props">
+      <div class="field stack">
+        <span class="field-label">Evidence</span>
+        <div class="link-list">
+          {task.evidence.map((target) => (
+            <div key={target} class="link-item">
+              <button
+                class="link-open"
+                title={isWebLink(target) ? `Open ${target}` : `Copy ${target}`}
+                onClick={() => void useEvidence(target)}
+              >
+                <span class="code">{isWebLink(target) ? "↗" : "⧉"}</span> {evidenceLabel(target)}
+              </button>
+              <button class="icon-btn" title="Remove" onClick={() => void removeEvidence(task.id, target)}>
+                ✕
+              </button>
+            </div>
+          ))}
+          <input
+            ref={box}
+            class="evidence-add"
+            aria-label="Add evidence"
+            placeholder="Link or file path (Ctrl+L)"
+            value={entry}
+            onInput={(e) => setEntry((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void add();
+              if (e.key === "Escape") {
+                // Leave the box, not the whole panel.
+                e.stopPropagation();
+                (e.target as HTMLInputElement).blur();
+              }
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function History({ task }: { task: Task }) {
   const [changes, setChanges] = useState<Change[]>([]);
   useEffect(() => {
@@ -69,7 +233,7 @@ function History({ task }: { task: Task }) {
     return () => {
       alive = false;
     };
-  }, [task.id, task.title, task.notes, task.status, task.priority, task.due_date, task.kind, task.module_id, task.label_ids.join()]);
+  }, [task.id, task.title, task.notes, task.status, task.priority, task.due_date, task.kind, task.module_id, task.label_ids.join(), task.parent_id, task.blocker_ids.join(), task.evidence.join("\n")]);
   if (!changes.length) return <p class="muted pad">No changes yet.</p>;
   return (
     <ul class="history">
@@ -97,6 +261,10 @@ export function TaskPanel() {
   const task = selectedTask.value;
   const [panelTab, setPanelTab] = useState<"details" | "history">("details");
   const [editing, setEditing] = useState(false);
+  // The evidence box is on Details.
+  useEffect(() => {
+    if (evidenceWanted.value) setPanelTab("details");
+  }, [evidenceWanted.value]);
   if (!task) return null;
   return <PanelBody key={task.id} task={task} panelTab={panelTab} setPanelTab={setPanelTab} editing={editing} setEditing={setEditing} />;
 }
@@ -233,6 +401,8 @@ function PanelBody({
               </div>
             </Field>
           </div>
+          <Links task={task} />
+          <Evidence task={task} />
           <div class="notes-head">
             <span class="field-label">Notes</span>
             <button class="link-btn" onClick={() => setEditing(!editing)}>

@@ -19,6 +19,8 @@ const MIGRATIONS: &[Migration] = &[
     add_pins,
     add_task_history,
     add_task_archive,
+    add_task_relations,
+    add_task_evidence_table,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -36,7 +38,11 @@ const LANE_COLUMNS: &str = "id, project_id, name, status, sort_order";
 const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.status, t.priority, t.due_date, \
      t.sort_order, t.created_at, t.completed_at, t.number, \
      (SELECT group_concat(tl.label_id, ',') FROM task_label tl WHERE tl.task_id = t.id), \
-     t.kind, t.cycle_id, t.module_id, t.archived_at";
+     t.kind, t.cycle_id, t.module_id, t.archived_at, t.parent_id, \
+     (SELECT group_concat(b.blocker_id, ',') FROM task_block b WHERE b.task_id = t.id), \
+     EXISTS (SELECT 1 FROM task_block b JOIN task blocker ON blocker.id = b.blocker_id \
+              WHERE b.task_id = t.id AND blocker.status != 'done' AND blocker.archived_at IS NULL), \
+     (SELECT group_concat(e.seq || char(9) || e.target, char(10)) FROM task_evidence e WHERE e.task_id = t.id)";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     // The app and the `openboard` command can write at once; wait for the other instead of failing.
@@ -259,6 +265,112 @@ fn add_project_themes(conn: &Connection) -> Result<(), CoreError> {
 fn add_task_archive(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch("ALTER TABLE task ADD COLUMN archived_at INTEGER;")?;
     Ok(())
+}
+
+/// A task can be a sub-item of one other task, and be blocked by any number of them.
+fn add_task_relations(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        r"
+        ALTER TABLE task ADD COLUMN parent_id TEXT REFERENCES task(id) ON DELETE SET NULL;
+        CREATE INDEX task_by_parent ON task (parent_id);
+        CREATE TABLE task_block (
+            task_id     TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+            blocker_id  TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+            PRIMARY KEY (task_id, blocker_id)
+        );
+        CREATE INDEX task_block_by_blocker ON task_block (blocker_id);
+        ",
+    )?;
+    Ok(())
+}
+
+/// `upsert_task` leaves the parent alone, so saving or importing a task never depends on another one
+/// being there first.
+pub(crate) fn set_task_parent(conn: &Connection, task_id: &str, parent_id: Option<&str>) -> Result<(), CoreError> {
+    conn.prepare_cached("UPDATE task SET parent_id = ?2 WHERE id = ?1")?.execute(params![task_id, parent_id])?;
+    Ok(())
+}
+
+pub(crate) fn add_task_blocker(conn: &Connection, task_id: &str, blocker_id: &str) -> Result<(), CoreError> {
+    conn.prepare_cached("INSERT OR IGNORE INTO task_block (task_id, blocker_id) VALUES (?1, ?2)")?
+        .execute(params![task_id, blocker_id])?;
+    Ok(())
+}
+
+pub(crate) fn clear_task_blockers(conn: &Connection, task_id: &str) -> Result<(), CoreError> {
+    conn.prepare_cached("DELETE FROM task_block WHERE task_id = ?1")?.execute([task_id])?;
+    Ok(())
+}
+
+/// Whether `other_id` is the parent of `task_id`, or its parent's parent, and so on.
+pub(crate) fn is_under(conn: &Connection, task_id: &str, other_id: &str) -> Result<bool, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "WITH RECURSIVE above(id) AS (
+             SELECT parent_id FROM task WHERE id = ?1
+             UNION SELECT t.parent_id FROM task t JOIN above ON t.id = above.id
+         )
+         SELECT 1 FROM above WHERE id = ?2",
+    )?;
+    Ok(statement.exists([task_id, other_id])?)
+}
+
+/// Whether `other_id` blocks `task_id`, directly or through other blockers.
+pub(crate) fn waits_on(conn: &Connection, task_id: &str, other_id: &str) -> Result<bool, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "WITH RECURSIVE ahead(id) AS (
+             SELECT blocker_id FROM task_block WHERE task_id = ?1
+             UNION SELECT b.blocker_id FROM task_block b JOIN ahead ON b.task_id = ahead.id
+         )
+         SELECT 1 FROM ahead WHERE id = ?2",
+    )?;
+    Ok(statement.exists([task_id, other_id])?)
+}
+
+/// Links and file paths that show a task's work was done. `seq` keeps the order they were added in.
+fn add_task_evidence_table(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        r"
+        CREATE TABLE task_evidence (
+            seq      INTEGER PRIMARY KEY,
+            task_id  TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+            target   TEXT NOT NULL,
+            UNIQUE (task_id, target)
+        );
+        ",
+    )?;
+    Ok(())
+}
+
+/// `false` when the task already had it.
+pub(crate) fn add_task_evidence(conn: &Connection, task_id: &str, target: &str) -> Result<bool, CoreError> {
+    let added = conn
+        .prepare_cached("INSERT OR IGNORE INTO task_evidence (task_id, target) VALUES (?1, ?2)")?
+        .execute(params![task_id, target])?;
+    Ok(added > 0)
+}
+
+/// `false` when the task didn't have it.
+pub(crate) fn remove_task_evidence(conn: &Connection, task_id: &str, target: &str) -> Result<bool, CoreError> {
+    let removed = conn
+        .prepare_cached("DELETE FROM task_evidence WHERE task_id = ?1 AND target = ?2")?
+        .execute(params![task_id, target])?;
+    Ok(removed > 0)
+}
+
+pub(crate) fn clear_task_evidence(conn: &Connection, task_id: &str) -> Result<(), CoreError> {
+    conn.prepare_cached("DELETE FROM task_evidence WHERE task_id = ?1")?.execute([task_id])?;
+    Ok(())
+}
+
+/// Reads the `seq<TAB>target` lines of `TASK_COLUMNS`; targets never hold either character.
+fn evidence_in_order(joined: &str) -> Vec<String> {
+    let mut entries: Vec<(i64, &str)> = joined
+        .split('\n')
+        .filter_map(|line| line.split_once('\t'))
+        .filter_map(|(seq, target)| Some((seq.parse().ok()?, target)))
+        .collect();
+    entries.sort_unstable();
+    entries.into_iter().map(|(_, target)| target.to_string()).collect()
 }
 
 /// Each task keeps a list of its changes.
@@ -507,6 +619,17 @@ fn task_from_row(row: &Row) -> rusqlite::Result<TaskItem> {
         cycle_id: row.get(14)?,
         module_id: row.get(15)?,
         archived_at: row.get(16)?,
+        parent_id: row.get(17)?,
+        blocker_ids: row
+            .get::<_, Option<String>>(18)?
+            .map(|joined| {
+                let mut ids: Vec<String> = joined.split(',').map(str::to_string).collect();
+                ids.sort();
+                ids
+            })
+            .unwrap_or_default(),
+        blocked: row.get(19)?,
+        evidence: row.get::<_, Option<String>>(20)?.map(|joined| evidence_in_order(&joined)).unwrap_or_default(),
     })
 }
 
