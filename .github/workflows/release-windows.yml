@@ -3,6 +3,9 @@
 #
 #   git tag win-v0.1.0 && git push origin win-v0.1.0
 #
+# The tag is the version: the app and the installers are stamped with it here, so there is nothing to
+# bump in the repository first. The version in tauri.conf.json only names local and CI builds.
+#
 # The tag prefix is "win-v" on purpose: upstream's release.yml (the Mac DMG and the website) fires on
 # "v*", and a "win-v0.1.0" tag doesn't match that. Releases stay pre-releases until the installers are
 # code-signed; edit the release on GitHub to promote one.
@@ -38,8 +41,12 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
           case "$tag" in win-v*) ;; *) echo "::error::Run this from a tag named win-vX.Y.Z (got $tag)"; exit 1 ;; esac
+          version="${tag#win-v}"
+          # The .msi takes numbers only, so fail now rather than after the build.
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The tag must be win-vX.Y.Z, numbers only (got $tag)"; exit 1; }
           echo "TAG=$tag" >> "$GITHUB_ENV"
-          echo "VERSION=${tag#win-v}" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "OPENBOARD_VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Test the core
         working-directory: core
@@ -50,7 +57,9 @@ jobs:
         run: |
           npm ci
           npx tsc --noEmit
-          npm run tauri build
+          # A file, not inline JSON: npm passes arguments through cmd.exe on Windows.
+          printf '{ "version": "%s" }\n' "$VERSION" > "$RUNNER_TEMP/version.conf.json"
+          npm run tauri build -- --config "$(cygpath -m "$RUNNER_TEMP/version.conf.json")"
 
       - name: Collect the installers and checksums
         run: |

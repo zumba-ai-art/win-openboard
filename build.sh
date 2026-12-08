@@ -14,6 +14,8 @@ cd "$here"
 
 name=OpenBoard
 version=${VERSION:-0.1.0}
+# The core reports this as the MCP server's version.
+[[ -n "${VERSION:-}" ]] && export OPENBOARD_VERSION="$VERSION"
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
 scratch="$HOME/Library/Developer/$name/build"
