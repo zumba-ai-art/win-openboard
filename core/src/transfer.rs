@@ -5,18 +5,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::CoreError;
+use crate::evidence;
 use crate::model::{
     Cycle, DEFAULT_PROJECT_ICON, Lane, Module, PROJECT_COLORS, Pin, Project, TaskChange, TaskItem, TaskLabel,
     normalized_key, normalized_theme_colors, required_text, suggested_key, validate_cycle_dates, validate_date,
 };
+use crate::relations;
 
 const FORMAT: &str = "openboard";
 /// Version 2 added lanes, version 3 project keys, task numbers, labels, and five priorities,
-/// version 4 task types, cycles, and modules, version 5 project themes, version 6 sidebar pins, version 7 task history, version 8 archived tasks.
+/// version 4 task types, cycles, and modules, version 5 project themes, version 6 sidebar pins, version 7 task history, version 8 archived tasks,
+/// version 9 parents and blockers, version 10 evidence.
 /// Older files still import:
-/// tasks land in lanes by status and get keys and numbers on the way in, and projects get the
-/// default theme.
-const VERSION: u32 = 8;
+/// tasks land in lanes by status and get keys and numbers on the way in, projects get the
+/// default theme, and links and evidence already in the store stay.
+const VERSION: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(rename_all = "lowercase")]
@@ -172,6 +175,13 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
         let number = db::take_task_number(&transaction, &task.project_id)?;
         place_task(&transaction, task, number)?;
     }
+    // Links once every task is in. Files from before they existed say nothing about them.
+    if file.version >= 9 {
+        place_links(&transaction, &file.tasks)?;
+    }
+    if file.version >= 10 {
+        place_evidence(&transaction, &file.tasks)?;
+    }
     // History of tasks in the file replaces what the store had for them.
     let with_history: HashSet<&str> = file.history.iter().map(|change| change.task_id.as_str()).collect();
     for task_id in &with_history {
@@ -223,6 +233,41 @@ fn place_task(connection: &Connection, task: &TaskItem, number: i64) -> Result<(
         .cloned()
         .collect();
     db::set_task_labels(connection, &task.id, &label_ids)
+}
+
+/// Gives the file's tasks the parents and blockers it names. A link to a task that is missing or in
+/// another project, or one that would make a loop, is dropped, not an error.
+fn place_links(connection: &Connection, tasks: &[TaskItem]) -> Result<(), CoreError> {
+    // Old links go first, so they can't make the new ones look like a loop.
+    for task in tasks {
+        db::set_task_parent(connection, &task.id, None)?;
+        db::clear_task_blockers(connection, &task.id)?;
+    }
+    for task in tasks {
+        if let Some(parent) = &task.parent_id
+            && relations::check_parent(connection, task, parent).is_ok()
+        {
+            db::set_task_parent(connection, &task.id, Some(parent))?;
+        }
+        for blocker in &task.blocker_ids {
+            if relations::check_blocker(connection, task, blocker).is_ok() {
+                db::add_task_blocker(connection, &task.id, blocker)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the evidence of the file's tasks. Entries the store would refuse, and repeats, are
+/// dropped, not an error.
+fn place_evidence(connection: &Connection, tasks: &[TaskItem]) -> Result<(), CoreError> {
+    for task in tasks {
+        db::clear_task_evidence(connection, &task.id)?;
+        for target in task.evidence.iter().filter_map(|target| evidence::clean(target).ok()) {
+            db::add_task_evidence(connection, &task.id, &target)?;
+        }
+    }
+    Ok(())
 }
 
 fn non_empty_or(value: &str, fallback: &str) -> String {
@@ -382,6 +427,98 @@ mod tests {
         assert!(names.contains(&local.name));
         assert!(names.contains(&"Website v2".to_string()));
         assert!(!names.contains(&"Website".to_string()));
+    }
+
+    /// Two linked tasks: the second is a sub-item of the first and blocked by it.
+    fn linked_store() -> (std::sync::Arc<ProjectStore>, String, String, String) {
+        let store = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        let project = store.create_project("Website".into()).unwrap();
+        let todo = lane(&store, &project.id, TaskStatus::Todo);
+        // The child sits above its parent, so an import meets it first.
+        let parent = store.create_task(todo.id.clone(), "Parent".into(), false).unwrap();
+        let child = store.create_task(todo.id, "Child".into(), true).unwrap();
+        store.set_task_parent(child.id.clone(), Some(parent.id.clone())).unwrap();
+        store.set_task_blockers(child.id.clone(), vec![parent.id.clone()]).unwrap();
+        (store, project.id, parent.id, child.id)
+    }
+
+    fn task(store: &ProjectStore, project_id: &str, id: &str) -> TaskItem {
+        store.tasks(project_id.into()).unwrap().into_iter().find(|task| task.id == id).unwrap()
+    }
+
+    #[test]
+    fn relationships_survive_export_and_import() {
+        let (source, project, parent, child) = linked_store();
+        for json in [source.export_json().unwrap(), source.export_project_json(project.clone()).unwrap()] {
+            let target = ProjectStore::open(IN_MEMORY.into()).unwrap();
+            target.import_json(json.clone(), ImportMode::Replace).unwrap();
+            target.import_json(json, ImportMode::Merge).unwrap();
+            let imported = task(&target, &project, &child);
+            assert_eq!(imported.parent_id.as_ref(), Some(&parent));
+            assert_eq!(imported.blocker_ids, vec![parent.clone()]);
+            assert!(imported.blocked);
+        }
+    }
+
+    #[test]
+    fn merging_an_older_export_keeps_the_links_in_the_store() {
+        let (store, project, parent, child) = linked_store();
+        let mut old: serde_json::Value = serde_json::from_str(&store.export_json().unwrap()).unwrap();
+        old["version"] = 8.into();
+        for task in old["tasks"].as_array_mut().unwrap() {
+            for field in ["parent_id", "blocker_ids", "blocked"] {
+                task.as_object_mut().unwrap().remove(field);
+            }
+        }
+        store.import_json(old.to_string(), ImportMode::Merge).unwrap();
+        let kept = task(&store, &project, &child);
+        assert_eq!((kept.parent_id, kept.blocker_ids), (Some(parent.clone()), vec![parent]));
+    }
+
+    #[test]
+    fn broken_links_in_a_file_are_dropped() {
+        let (store, project, parent, child) = linked_store();
+        let mut file: serde_json::Value = serde_json::from_str(&store.export_json().unwrap()).unwrap();
+        for task in file["tasks"].as_array_mut().unwrap() {
+            if task["id"] == parent.as_str() {
+                // A loop back to the child, and a task that isn't anywhere.
+                task["parent_id"] = child.as_str().into();
+                task["blocker_ids"] = serde_json::json!([child, "missing"]);
+            }
+        }
+        let target = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        target.import_json(file.to_string(), ImportMode::Replace).unwrap();
+        let (a, b) = (task(&target, &project, &parent), task(&target, &project, &child));
+        assert_eq!(usize::from(a.parent_id.is_some()) + usize::from(b.parent_id.is_some()), 1, "one side of the loop");
+        assert_eq!(a.blocker_ids.len() + b.blocker_ids.len(), 1);
+    }
+
+    #[test]
+    fn evidence_survives_export_and_older_files_leave_it_alone() {
+        let (source, project, parent, _) = linked_store();
+        let proof = ["https://github.com/a/web/pull/46", r"C:\proof\a,b.log"];
+        for target in proof {
+            source.add_task_evidence(parent.clone(), target.into()).unwrap();
+        }
+        let json = source.export_json().unwrap();
+        let target = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        target.import_json(json.clone(), ImportMode::Replace).unwrap();
+        target.import_json(json.clone(), ImportMode::Merge).unwrap();
+        assert_eq!(task(&target, &project, &parent).evidence, proof);
+
+        let mut file: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let edited = file["tasks"].as_array_mut().unwrap().iter_mut().find(|t| t["id"] == parent.as_str()).unwrap();
+        // Blank and repeated entries are dropped.
+        edited["evidence"] = serde_json::json!(["  ", "notes.md", "notes.md"]);
+        target.import_json(file.to_string(), ImportMode::Merge).unwrap();
+        assert_eq!(task(&target, &project, &parent).evidence, ["notes.md"]);
+
+        file["version"] = 9.into();
+        for task in file["tasks"].as_array_mut().unwrap() {
+            task.as_object_mut().unwrap().remove("evidence");
+        }
+        target.import_json(file.to_string(), ImportMode::Merge).unwrap();
+        assert_eq!(task(&target, &project, &parent).evidence, ["notes.md"]);
     }
 
     #[test]

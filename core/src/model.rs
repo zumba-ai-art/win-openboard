@@ -224,6 +224,20 @@ pub struct TaskItem {
     /// When the task was archived: hidden from the board, lists, and search, and kept until restored.
     #[serde(default)]
     pub archived_at: Option<i64>,
+    /// The task this one is a sub-item of, in the same project. Changes through `set_task_parent`.
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    /// Tasks of the same project that block this one. Changes through `set_task_blockers`.
+    #[serde(default)]
+    pub blocker_ids: Vec<String>,
+    /// Whether any blocker is still open: neither done nor archived. Worked out on every read, never
+    /// stored.
+    #[serde(default)]
+    pub blocked: bool,
+    /// Links and file paths that show the work was done, in the order added. Changes through
+    /// `add_task_evidence` and `remove_task_evidence`.
+    #[serde(default)]
+    pub evidence: Vec<String>,
 }
 
 /// One change to a task, for its history: which field, from what, to what, and when. Values are the
@@ -233,7 +247,8 @@ pub struct TaskItem {
 pub struct TaskChange {
     pub task_id: String,
     pub at: i64,
-    /// `created`, `title`, `notes`, `status`, `type`, `priority`, `due date`, `module`, `labels`, `cycle`.
+    /// `created`, `title`, `notes`, `status`, `type`, `priority`, `due date`, `module`, `labels`, `cycle`,
+    /// `parent`, `blocked by`, `evidence`, `archived`, `restored`.
     pub field: String,
     #[serde(default)]
     pub old_value: String,

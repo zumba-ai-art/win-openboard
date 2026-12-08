@@ -15,6 +15,7 @@
   --shadow: 0 1px 2px rgba(20, 20, 40, 0.08), 0 6px 20px rgba(20, 20, 40, 0.06);
   --sidebar-text: var(--text);
   --danger: #e5484d;
+  --warning: #b45309;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -27,6 +28,7 @@
   --text-3: #75768a;
   --line: rgba(255, 255, 255, 0.1);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --warning: #f0a53a;
 }
 
 * { box-sizing: border-box; }
@@ -136,6 +138,7 @@ input.rename { padding: 1px 6px; font-weight: 600; flex: 1; }
 
 .chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
 .chip.muted { color: var(--text-3); }
+.chip.blocked { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, transparent); background: color-mix(in srgb, var(--warning) 12%, transparent); }
 .chip.overdue { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .prio { display: inline-flex; align-items: flex-end; gap: 2px; height: 15px; }
 .prio i { width: 3px; border-radius: 1px; background: var(--surface-3); }
@@ -166,6 +169,16 @@ input.panel-title:hover { border-color: var(--line); }
 .field-label { color: var(--text-3); font-size: 12px; }
 .field-value { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .field-value select, .field-value input { flex: 1; min-width: 0; }
+.field.stack { align-items: start; }
+.field.stack > .field-label { line-height: 32px; }
+.link-list { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 2px 0; }
+.link-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.link-item .status-dot { flex: none; }
+.link-open { flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 6px; padding: 3px 4px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-open:hover:enabled { background: var(--surface-3); }
+.link-open:disabled { color: var(--text-3); }
+.link-add { width: 100%; min-width: 0; color: var(--text-3); }
+.evidence-add { width: 100%; min-width: 0; }
 .label-picks { display: flex; flex-wrap: wrap; gap: 5px; }
 .label-pick { border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
 .label-pick.on { background: var(--accent); color: #fff; border-color: transparent; }

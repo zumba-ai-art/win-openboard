@@ -14,6 +14,14 @@ shows in the app within a second, and each edit is kept in the task's History.
   run `openboard projects` to see them. Agents can't create labels or modules.
 - Priority: `none`, `low`, `medium`, `high`, `urgent`. Type: `task`, `bug`, `feature`, `improvement`.
 - Due dates are `YYYY-MM-DD`.
+- A task can have one parent (it is that item's sub-item) and any number of blockers, all task ids
+  from the same project. Loops are refused.
+- A task is `blocked` while any of its blockers is neither done nor archived. That follows the
+  blockers by itself; there is nothing to set. It's a warning: a blocked task can still be moved.
+  Parent and sub-items don't change each other's status.
+- Evidence is a list of links or file paths on a task that show the work was done: a pull request,
+  a test log, a screenshot. Each is one line, and a task holds each one once. OpenBoard stores the
+  text and never reads what it points at.
 
 ## Command
 
@@ -22,15 +30,20 @@ Every command prints JSON. Errors go to stderr with exit code 1 and say what to 
 ```
 openboard projects                                  projects, keys, lanes, labels, modules
 openboard tasks WEB [--status doing] [--label Bug] [--module Launch] [--all] [--archived]
+              [--parent WEB-3] [--blocked | --unblocked] [--no-evidence]
                                                     open work items in board order (--all adds done,
                                                     --archived lists the archived ones instead)
-openboard show WEB-12                               one item with notes and change history
+openboard show WEB-12                               one item with notes, links, and change history
 openboard search "header bug" [--limit 20]          search every project
 openboard add WEB "Title" [--notes …] [--status todo] [--priority high] [--type bug]
               [--due 2026-12-01] [--label Bug] [--label Design] [--module Launch] [--top]
+              [--parent WEB-3] [--blocked-by WEB-4,WEB-5] [--evidence <url or path>]…
 openboard edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doing]
               [--priority …] [--type …] [--due 2026-12-01 | --no-due]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
+              [--parent WEB-3 | --no-parent] [--blocked-by …] [--add-blocked-by …]
+              [--remove-blocked-by …] [--add-blocks …] [--remove-blocks …]
+              [--add-evidence <url or path>]… [--remove-evidence <url or path>]…
 openboard move WEB-12 "In Progress"                 same as edit --status
 openboard done WEB-12                               move to the Done lane
 openboard archive WEB-12                            hide it from the board; kept, with its history
@@ -44,12 +57,22 @@ Notes are Markdown (headings, lists, `- [ ]` checklists, quotes, code, bold, ita
 `--label` repeats; on `edit` it replaces all labels, while `--add-label` and `--remove-label`
 change some. `--append-notes` adds a paragraph to the notes; prefer it to rewriting `--notes`.
 
+The link options take ids, comma separated or repeated. `--blocked-by` replaces all blockers
+(`--blocked-by ""` removes them); the `add` and `remove` ones change some. `--add-blocks WEB-9` on
+WEB-4 makes WEB-9 wait on WEB-4. Results show `parent`, `children`, `blocked_by`, `blocks`, and
+`blocked` when they apply. If a link is refused, nothing else in that edit is saved.
+
+Each evidence option takes one link or path (repeat it for more; commas stay part of the value).
+`done WEB-12 --add-evidence <pull request URL>` finishes a task with its proof, and
+`tasks WEB --status done --no-evidence` lists finished work that has none.
+
 ## MCP
 
 Add it to Claude Code with `claude mcp add openboard -- openboard mcp`. Tools: `list_projects`,
 `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `archive_task`,
 `restore_task`. They take the same fields as the command, in snake_case (`append_notes`,
-`add_labels`, `include_done`, `archived`). There is no delete tool: archive instead, which the user
+`add_labels`, `blocked_by`, `add_blocks`, `add_evidence`, `no_evidence`, `include_done`, `archived`;
+`blocked` is true or false). There is no delete tool: archive instead, which the user
 can undo in the app.
 
 ## Good habits
@@ -57,6 +80,7 @@ can undo in the app.
 - Read before you write: `show` the task, or `tasks` the lane, so you don't duplicate work.
 - Keep titles short and put detail in notes. Add what you did with `append_notes`.
 - Move a task to `doing` when you start it and to `done` when it's finished.
+- When you finish a task, add what proves it as evidence (the pull request, the log).
 - The data is the user's own. To get rid of a duplicate or dropped item, archive it; delete only
   when the user asks.
 
@@ -75,7 +99,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
 ## Layout
 
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
-  - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
+  - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/relations.rs` the rules for parents and blockers (same project, no loops; "blocked" is worked out in `db.rs` on every read). `src/evidence.rs` what evidence may be, and which of it is a web link the app may open (paths are only copied). `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
   - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `archive_task`, `restore_task`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
 - `Sources/OpenBoardCore/` and `Sources/OpenBoardCoreFFI/include/` are generated by `build.sh` (UniFFI). Never edit them; they are git-ignored.
 - `Sources/OpenBoard/` the SwiftUI app. `AppModel.swift` holds state and calls the store (projects, labels, modules, and lanes in `AppModel+Projects.swift`; work items, export, and import in `AppModel+Tasks.swift`); views stay thin. The loaded arrays are written only in `AppModel.swift` (`reload`, the `replaceLocally` helpers), and `attempt` wraps every store call so a failure shows as `errorMessage`. `Entry.swift` is `@main`: the app, or the agent command when started as `openboard`.
@@ -114,3 +138,4 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
 - Every action has a menu item and a keyboard shortcut (`AppCommands.swift`). ⌘S is our own Hide Sidebar item (no `SidebarCommands()`: there is no split view). SwiftUI re-reads `Commands` only when AppKit updates the menus (before a real key press or when a menu opens); `tools/snap.sh` presses shortcuts through the menu after forcing that update and logs `SHORTCUT`, `SEARCH`, `NEWPROJECT`, `PROJECTMENU`, `PROJECTLIST`, `PINS`, `COMMAND`, `RENAME`, `HISTORY`, `MODAL`, `CREATE`, `MARKDOWN`, and `EDIT` lines to check.
 - One thing open over the window at a time: the search bar, every sheet, the theme and icon popovers, and the prompts are model state whose `didSet` calls `opened(_:)` (`AppModel.swift`), which closes the rest. A new one of these gets a `Presentation` case there. `MODAL` lines show ⌘K, ⌘N, and ⌥⌘P swapping, sheets included.
 - Avoid `⌘⌫` and other text-editing shortcuts for destructive menu items: they fire while typing in a field.
+- The macOS app (`Sources/OpenBoard/`) and the Windows app (`desktop/`) keep complete function parity. A feature is done only when both have it (⌘ on the Mac for Ctrl on Windows). If one side can't be built or checked on the machine at hand, say so.

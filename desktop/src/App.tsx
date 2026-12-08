@@ -10,6 +10,7 @@ import {
   activeId,
   activeProject,
   archived,
+  evidenceWanted,
   exportAll,
   goTo,
   importData,
@@ -170,6 +171,11 @@ function useShortcuts() {
       else if (k === "n" && e.shiftKey) run(() => (newProjectOpen.value = true));
       else if (k === "n") run(() => (newTaskOpen.value = true));
       else if (k === "b") run(() => (sidebarVisible.value = !sidebarVisible.value));
+      else if (k === "l" && !e.shiftKey)
+        run(() => {
+          // Only with a work item open and nothing over the window.
+          if (document.querySelector(".panel") && !document.querySelector(".overlay")) evidenceWanted.value = true;
+        });
       else if (k === "0") run(() => goTo("home"));
       else if (k === "," ) run(() => (settingsOpen.value = true));
       else if (k === "e" && e.shiftKey) run(() => void exportAll());

@@ -80,6 +80,26 @@ export function TaskLabels({ task, labels }: { task: Task; labels: Label[] }) {
   );
 }
 
+/** "Blocked" while a blocker is open, and for a parent how many of its sub-items are done. */
+export function LinkChips({ task, tasks }: { task: Task; tasks: Task[] }) {
+  const children = tasks.filter((t) => t.parent_id === task.id);
+  const done = children.filter((t) => t.status === "done").length;
+  return (
+    <>
+      {task.blocked && task.status !== "done" && (
+        <span class="chip blocked" title="Waiting on another work item">
+          Blocked
+        </span>
+      )}
+      {children.length > 0 && (
+        <span class="chip" title="Sub-items done">
+          ☑ {done}/{children.length}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function Empty({ title, hint }: { title: string; hint?: string }) {
   return (
     <div class="empty">

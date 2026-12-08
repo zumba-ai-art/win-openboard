@@ -59,6 +59,11 @@ rather build it yourself. Your data stays in one file, `%APPDATA%\OpenBoard\Open
   double-click a lane to rename it, add lanes at the end of the board.
 - **Work items** with ids like `WEB-12`, four types, five priorities, colored labels, due dates,
   modules, and notes.
+- **Sub-items and blockers**: give a work item a parent, or say what blocks it, within a project. It shows
+  as **Blocked** until every blocker is done or archived, and a parent shows how many sub-items are done.
+  Agents can set and filter both.
+- **Evidence**: keep the proof on the work item, such as a pull request (shown as `repo#46`) or a log file.
+  Web links open in your browser; file paths are only copied. Agents can add it and list done work without any.
 - **Task panel** beside the board with Details and **History**: every change to a work item, one entry
   per change, what it was and what it became, with the time. Title and notes save themselves.
 - **Notes in Markdown**: headings, lists, checklists, quotes, code, bold, italic, and links, shown formatted
@@ -83,6 +88,7 @@ rather build it yourself. Your data stays in one file, `%APPDATA%\OpenBoard\Open
 | Ctrl+K | Search and commands |
 | Ctrl+N / Ctrl+Shift+N | New work item / new project |
 | Ctrl+B | Show or hide the sidebar |
+| Ctrl+L | Add evidence to the open work item |
 | Ctrl+0, Ctrl+1 to 9 | Home, the first nine projects |
 | Ctrl+Shift+E / Ctrl+Shift+I | Export / import JSON |
 | Ctrl+, | Settings |
