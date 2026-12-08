@@ -672,6 +672,12 @@ fn delete_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
 
 // MARK: MCP
 
+/// What the MCP server says it is. A release build sets OPENBOARD_VERSION from its tag.
+const VERSION: &str = match option_env!("OPENBOARD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Answers one MCP (JSON-RPC 2.0) message. Notifications get no answer.
 pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
     let id = message.get("id").cloned();
@@ -681,7 +687,7 @@ pub fn handle_mcp(store: &Arc<ProjectStore>, message: &Value) -> Option<Value> {
         "initialize" => Ok(json!({
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "openboard", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": { "name": "openboard", "version": VERSION },
             "instructions": guide(),
         })),
         "ping" => Ok(json!({})),
@@ -1268,6 +1274,9 @@ mod tests {
         let store = store();
         let init = handle_mcp(&store, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } })).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "openboard");
+        // A release build sets OPENBOARD_VERSION from its tag; other builds report the crate's version.
+        let version = option_env!("OPENBOARD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+        assert_eq!(init["result"]["serverInfo"]["version"], version);
         assert!(init["result"]["instructions"].as_str().unwrap().contains("WEB-12"));
         assert!(handle_mcp(&store, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
 
