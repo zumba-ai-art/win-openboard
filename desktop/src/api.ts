@@ -95,6 +95,22 @@ export const exportFile = (path: string, projectId?: string) =>
 export const importFile = (path: string, mode: "merge" | "replace") =>
   invoke<{ projects: number; tasks: number }>("import_file", { path, mode });
 export const storePath = () => invoke<string>("store_path");
+
+export interface ClientSetup {
+  id: string;
+  name: string;
+  intro: string;
+  snippets: { label: string; text: string }[];
+  check: string;
+}
+export interface AgentSetup {
+  command: string;
+  /** False when `openboard` isn't installed beside the app, so the snippets assume it is on the PATH. */
+  found: boolean;
+  clients: ClientSetup[];
+}
+/** How to connect Claude Code, Codex, and Antigravity to `openboard mcp`. */
+export const agentSetups = () => invoke<AgentSetup>("agent_setups");
 /** Opens an http or https link in the browser; the app refuses anything else. */
 export const openLink = (url: string) => invoke<void>("open_link", { url });
 

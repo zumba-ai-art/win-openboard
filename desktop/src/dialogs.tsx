@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { call, storePath } from "./api";
-import type { Project, ThemeMode } from "./api";
+import { agentSetups, call, storePath } from "./api";
+import type { AgentSetup, Project, ThemeMode } from "./api";
 import {
   activeId,
   appearance,
@@ -288,12 +288,66 @@ export function ProjectDialog({ project }: { project?: Project }) {
   );
 }
 
+/** How to connect Claude Code, Codex, and Antigravity to the `openboard` MCP server. */
+function ConnectAgents() {
+  const [setup, setSetup] = useState<AgentSetup | null>(null);
+  const [clientId, setClientId] = useState("claude");
+  useEffect(() => void agentSetups().then(setSetup), []);
+  const client = setup?.clients.find((c) => c.id === clientId);
+  const copy = async (text: string) => {
+    const copied = await attempt(async () => {
+      await navigator.clipboard.writeText(text);
+      return true;
+    });
+    if (copied) say("Copied.");
+  };
+  return (
+    <div>
+      <span class="field-label">Connect an AI agent</span>
+      <p class="muted small">
+        Claude Code, Codex, and Antigravity can read and change your work items through OpenBoard's MCP server. Changes show here within a second.
+      </p>
+      {setup && client && (
+        <>
+          <div class="tabs">
+            {setup.clients.map((c) => (
+              <button key={c.id} class={c.id === clientId ? "on" : ""} onClick={() => setClientId(c.id)}>
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <p class="muted small">{client.intro}</p>
+          {client.snippets.map((snippet) => (
+            <div class="snippet" key={snippet.label}>
+              <div class="snippet-head">
+                <span class="field-label">{snippet.label}</span>
+                <button class="btn" onClick={() => void copy(snippet.text)}>
+                  Copy
+                </button>
+              </div>
+              <pre>
+                <code>{snippet.text}</code>
+              </pre>
+            </div>
+          ))}
+          <p class="muted small">{client.check}</p>
+          {!setup.found && (
+            <p class="muted small">
+              The <code>openboard</code> command wasn't found next to this app, so these lines assume it is on your PATH.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function SettingsDialog() {
   const [path, setPath] = useState("");
   useEffect(() => void storePath().then(setPath), []);
   const close = () => (settingsOpen.value = false);
   return (
-    <Modal title="Settings" onClose={close}>
+    <Modal title="Settings" onClose={close} wide>
       <div class="form">
         <label>
           Appearance
@@ -325,10 +379,8 @@ export function SettingsDialog() {
             <br />
             <code>{path}</code>
           </p>
-          <p class="muted small">
-            Agents: run <code>openboard</code> or <code>openboard mcp</code> against the same file. Changes show here within a second.
-          </p>
         </div>
+        <ConnectAgents />
       </div>
     </Modal>
   );
