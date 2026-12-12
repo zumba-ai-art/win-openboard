@@ -1,4 +1,4 @@
-# Mac parity: parents, blockers, and evidence
+# Mac parity: parents, blockers, evidence, and agent setup
 
 Written 2026-12-08 on Windows, for the session that continues this work on a Mac. Delete this file
 once the Mac app has everything below.
@@ -37,10 +37,29 @@ Both apps had the same features before this.
   `remove_task_evidence`. `TaskItem` gained `parent_id`, `blocker_ids`, `blocked`, and `evidence`.
 - `is_web_link` is not exported to Swift yet. Export it and use it rather than writing the rule again.
 
+## Also: Settings help for connecting agents (2026-12-12)
+
+The Windows Settings has a "Connect an AI agent" section: tabs for Claude Code, Codex, and Antigravity,
+each with a sentence on where to do it, the lines to paste with a Copy button, and how to check it
+worked. The Mac Settings (`SettingsView.swift`) has nothing like it.
+
+- The text lives in `core/src/connect.rs` (`setups(command)`, with tests; 77 core tests pass on
+  Windows), so the Mac shows the same words. It isn't exported to Swift yet: export `setups`,
+  `ClientSetup`, and `Snippet` (UniFFI records) rather than writing the text again.
+- `command` is what starts `openboard`. On the Mac that's the link `build.sh` makes at
+  `OpenBoard.app/Contents/Helpers/openboard`; use its real path, or plain `openboard` if you can't find
+  it (Windows shows a note then: see `ConnectAgents` in `desktop/src/dialogs.tsx` and `agent_setups` in
+  `desktop/src-tauri/src/lib.rs`).
+- Each snippet has a Copy button and each client is a tab. No new shortcut: Settings already has one.
+
 ## Not tested on Windows
 
-Clicking a web link in the UI (the open command was called directly), writing a path to the real
-clipboard, installing the installers, and upgrading a real database.
+Clicking a web link in the UI (the open command was called directly), writing to the real clipboard
+(Copy was checked with a stand-in), installing the installers (their file lists were checked, and the
+shipped `openboard.exe` answered an MCP `initialize`), upgrading a real database, and running the pasted
+lines in the real Claude Code, Codex, and Antigravity (they follow each client's documentation; the
+Antigravity file path is written as `~/.gemini/config/mcp_config.json`, and its docs don't say how `~`
+resolves on Windows).
 
 ## Done when
 

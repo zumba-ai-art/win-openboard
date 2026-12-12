@@ -2,6 +2,7 @@ uniffi::setup_scaffolding!();
 
 pub mod agent;
 pub mod cli;
+pub mod connect;
 mod db;
 mod error;
 mod evidence;

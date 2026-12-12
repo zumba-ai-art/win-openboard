@@ -28,10 +28,11 @@ open in both.
 
 | The whole app | Installer | Memory when idle | Accounts to make |
 | --- | --- | --- | --- |
-| 4.7 MB | 1.8 MB | about 30 MB | 0 |
+| 4.7 MB | 2.0 MB | about 30 MB | 0 |
 
-Measured on Windows 11 with an empty database: the release `openboard-desktop.exe`, the NSIS installer,
-and the app's working set a few seconds after launch (one reading, not an average).
+Measured on Windows 11 with an empty database: the release `openboard-desktop.exe`, the NSIS installer
+(which also carries the 1.6 MB `openboard.exe` agent command), and the app's working set a few seconds
+after launch (one reading, not an average).
 
 <p align="center">
   <img src="screenshots/board-light.png" alt="Another project's board in light mode with a teal theme." width="440">
@@ -78,8 +79,9 @@ rather build it yourself. Your data stays in one file, `%APPDATA%\OpenBoard\Open
 - **Your data**: one SQLite file, export everything or one project as JSON, import merged or
   replacing. The file is `%APPDATA%\OpenBoard\OpenBoard.sqlite`; set `OPENBOARD_STORE` to use another.
 - **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list, add,
-  edit, move, and archive work items. The window shows each change within a second.
-  See [AGENTS.md](AGENTS.md).
+  edit, move, and archive work items. The window shows each change within a second. The installer
+  includes the command, and Settings shows how to connect Claude Code, Codex, and Antigravity to it,
+  with lines to copy. See [AGENTS.md](AGENTS.md).
 
 ### Shortcuts
 
@@ -131,12 +133,22 @@ More in [desktop/README.md](desktop/README.md).
 
 ## Agents
 
+The installer puts `openboard.exe` next to the app. Open **Settings**, then **Connect an AI agent**: it
+shows the exact path on your PC and the lines to paste for Claude Code, Codex, and Antigravity. The same
+steps in short, with the command on your PATH:
+
+```powershell
+claude mcp add --scope user openboard -- openboard mcp    # Claude Code
+codex mcp add openboard -- openboard mcp                  # Codex
+```
+
+If you build from source instead, build the command yourself:
+
 ```powershell
 cd core
 cargo build --release --bin openboard           # target\release\openboard.exe: put it on your PATH
 openboard help                                  # the guide, for people and agents
 openboard add WEB "Fix the footer links" --label Bug
-claude mcp add openboard -- openboard mcp       # or any MCP client
 ```
 
 Agents use the same names and rules as the app, and archive instead of delete. They read and write the

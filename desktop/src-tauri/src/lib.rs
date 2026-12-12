@@ -145,6 +145,28 @@ fn store_path() -> String {
     resolve_store_path()
 }
 
+/// How to connect the coding clients to `openboard mcp`, for Settings.
+#[derive(serde::Serialize)]
+struct AgentSetup {
+    /// What starts `openboard`: the copy installed beside the app, else the name for the PATH.
+    command: String,
+    /// Whether the copy beside the app was found.
+    found: bool,
+    clients: Vec<openboard_core::connect::ClientSetup>,
+}
+
+#[tauri::command]
+fn agent_setups() -> AgentSetup {
+    let name = if cfg!(windows) { "openboard.exe" } else { "openboard" };
+    let beside_app = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|folder| folder.join(name)))
+        .filter(|path| path.is_file());
+    let found = beside_app.is_some();
+    let command = beside_app.map_or_else(|| "openboard".to_string(), |path| path.to_string_lossy().into_owned());
+    AgentSetup { clients: openboard_core::connect::setups(&command), command, found }
+}
+
 fn resolve_store_path() -> String {
     std::env::var("OPENBOARD_STORE")
         .ok()
@@ -176,7 +198,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Store(store.clone()))
-        .invoke_handler(tauri::generate_handler![core_call, export_file, import_file, open_link, store_path])
+        .invoke_handler(tauri::generate_handler![core_call, export_file, import_file, open_link, store_path, agent_setups])
         .setup(move |app| {
             // The agent command and MCP server write to the same file from another process. SQLite's
             // data_version changes when another connection wrote, so poll it and tell the window.
