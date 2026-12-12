@@ -22,9 +22,58 @@ import {
   updateProject,
 } from "./state";
 import type { Appearance } from "./state";
-import { COLORS, colorOf, themeGradient } from "./util";
+import { ICON_GROUPS } from "./icons";
+import { COLORS, colorOf, iconGlyph, themeGradient } from "./util";
 
 export const editingProject = signal<Project | null>(null);
+
+/** The project icon field: shows the current icon and opens a grid of icons to pick from. Any emoji also works. */
+function IconPicker({ value, name, onChange }: { value: string; name: string; onChange: (icon: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const pick = (icon: string) => {
+    onChange(icon);
+    setOpen(false);
+  };
+  return (
+    <div class="icon-picker">
+      <span class="field-label">Icon</span>
+      <button class="btn icon-field" aria-expanded={open} title="Choose an icon" onClick={() => setOpen(!open)}>
+        <span class="icon-current">{iconGlyph({ icon: value, name })}</span>
+        <span>{value ? "Change" : "Choose"}</span>
+      </button>
+      {open && (
+        <div class="icon-panel">
+          {ICON_GROUPS.map((g) => (
+            <div key={g.name}>
+              <span class="field-label">{g.name}</span>
+              <div class="icon-grid">
+                {g.icons.map((icon) => (
+                  <button key={icon} class={`icon-cell ${icon === value ? "on" : ""}`} title={icon} onClick={() => pick(icon)}>
+                    {icon}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div class="icon-custom">
+            <input
+              placeholder="Or paste any emoji"
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.stopPropagation();
+                const v = (e.target as HTMLInputElement).value.trim();
+                if (v) pick(v);
+              }}
+            />
+            <button class="btn" onClick={() => pick("")}>
+              No icon
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: preact.ComponentChildren; wide?: boolean }) {
   useEffect(() => {
@@ -100,7 +149,7 @@ const MODES: ThemeMode[] = ["auto", "light", "dark"];
 export function ProjectDialog({ project }: { project?: Project }) {
   const [name, setName] = useState(project?.name ?? "");
   const [key, setKey] = useState(project?.key ?? "");
-  const [icon, setIcon] = useState(project && /[^\x00-\x7f]/.test(project.icon) ? project.icon : "");
+  const [icon, setIcon] = useState(project?.icon ?? "");
   const [color, setColor] = useState(project?.color ?? "indigo");
   const [themeColors, setThemeColors] = useState<string[]>(project?.theme_colors ?? []);
   const [mode, setMode] = useState<ThemeMode>(project?.theme_mode ?? "auto");
@@ -123,7 +172,7 @@ export function ProjectDialog({ project }: { project?: Project }) {
         ...project,
         name: name.trim(),
         key: key.trim() || project.key,
-        icon: icon || project.icon,
+        icon,
         color,
         theme_colors: themeColors,
         theme_mode: mode,
@@ -169,23 +218,18 @@ export function ProjectDialog({ project }: { project?: Project }) {
             }}
           />
         </label>
-        <div class="two">
-          <label>
-            Key (WEB-12)
-            <input
-              value={key}
-              maxLength={5}
-              onInput={(e) => {
-                keyTouched.current = true;
-                setKey((e.target as HTMLInputElement).value.toUpperCase());
-              }}
-            />
-          </label>
-          <label>
-            Icon (any emoji)
-            <input value={icon} placeholder="📁" onInput={(e) => setIcon((e.target as HTMLInputElement).value.trim())} />
-          </label>
-        </div>
+        <label>
+          Key (WEB-12)
+          <input
+            value={key}
+            maxLength={5}
+            onInput={(e) => {
+              keyTouched.current = true;
+              setKey((e.target as HTMLInputElement).value.toUpperCase());
+            }}
+          />
+        </label>
+        <IconPicker value={icon} name={name} onChange={setIcon} />
         <div>
           <span class="field-label">Color</span>
           <div class="swatches">
